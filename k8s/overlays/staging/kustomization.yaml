@@ -26,10 +26,10 @@ secretGenerator:
 images:
   - name: shoplite-inventory-service
     newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
-    newTag: e8ccc8109e47b26a1bd03917d7cb8d0776c533ba
+    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c
   - name: shoplite-order-service
     newName: ghcr.io/ghantasala-sr/shoplite-order-service
-    newTag: e8ccc8109e47b26a1bd03917d7cb8d0776c533ba
+    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c
   - name: shoplite-notification-worker
     newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
-    newTag: e8ccc8109e47b26a1bd03917d7cb8d0776c533ba
+    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c

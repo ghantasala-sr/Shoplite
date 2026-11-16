@@ -79,6 +79,6 @@ async def reserve(req: ReserveRequest):
         req.sku, req.quantity,
     )
     if row is None:
-        raise HTTPException(409, "insufficient stock or unknown sku")
+        raise HTTPException(400, "insufficient stock or unknown sku")
     log.info("reserved sku=%s qty=%s remaining=%s", req.sku, req.quantity, row["quantity"])
     return {"sku": req.sku, "remaining": row["quantity"]}

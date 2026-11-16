@@ -1,0 +1,87 @@
+services:
+  # ---------- infrastructure ----------
+  inventory-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: inventory
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d inventory"]
+      interval: 5s
+      retries: 10
+
+  order-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: orders
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d orders"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # ---------- migrations (run once, then exit) ----------
+  inventory-migrate:
+    build: ./inventory-service
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://app:app@inventory-db:5432/inventory
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+
+  order-migrate:
+    build: ./order-service
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://app:app@order-db:5432/orders
+    depends_on:
+      order-db:
+        condition: service_healthy
+
+  # ---------- services ----------
+  inventory-service:
+    build: ./inventory-service
+    environment:
+      DATABASE_URL: postgresql://app:app@inventory-db:5432/inventory
+      SEED_DEMO_DATA: "true"
+    ports:
+      - "8001:8000"
+    depends_on:
+      inventory-migrate:
+        condition: service_completed_successfully   # only start AFTER migrations succeed
+    restart: unless-stopped
+
+  order-service:
+    build: ./order-service
+    environment:
+      DATABASE_URL: postgresql://app:app@order-db:5432/orders
+      REDIS_URL: redis://redis:6379/0
+      INVENTORY_URL: http://inventory-service:8000
+      INVENTORY_TIMEOUT_SECONDS: "2.0"
+    ports:
+      - "8002:8000"
+    depends_on:
+      order-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification-worker:
+    build: ./notification-worker
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped

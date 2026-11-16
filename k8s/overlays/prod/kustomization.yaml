@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shoplite-prod
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=INFO
+      - SEED_DEMO_DATA=false  # NEVER demo data in prod
+
+secretGenerator:
+  - name: db-credentials
+    literals:
+      - POSTGRES_PASSWORD=prod-different-pass
+      - INVENTORY_DATABASE_URL=postgresql://app:prod-different-pass@inventory-db:5432/inventory
+      - ORDER_DATABASE_URL=postgresql://app:prod-different-pass@order-db:5432/orders
+
+# Prod runs multiple copies: survives a pod dying, and rolling deploys get interesting
+replicas:
+  - name: inventory-service
+    count: 3
+  - name: order-service
+    count: 3
+  - name: notification-worker
+    count: 2
+
+images:
+  - name: shoplite-inventory-service
+    newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
+    newTag: ffcf531ca6dfdbb81b45febac0b7d3ad1e593267
+  - name: shoplite-order-service
+    newName: ghcr.io/ghantasala-sr/shoplite-order-service
+    newTag: ffcf531ca6dfdbb81b45febac0b7d3ad1e593267
+  - name: shoplite-notification-worker
+    newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
+    newTag: ffcf531ca6dfdbb81b45febac0b7d3ad1e593267

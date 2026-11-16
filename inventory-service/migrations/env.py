@@ -3,6 +3,10 @@ import os
 from alembic import context
 from sqlalchemy import create_engine, text
 
+from logging.config import fileConfig
+
+fileConfig(context.config.config_file_name)
+
 url = os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+psycopg://", 1)
 
 # Any fixed number works, as long as every migrator for this database uses the same one.

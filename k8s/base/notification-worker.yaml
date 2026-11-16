@@ -1,0 +1,29 @@
+# No Service: nothing calls the worker. It pulls work from Redis.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-worker
+  template:
+    metadata:
+      labels:
+        app: notification-worker
+    spec:
+      # Time allowed after SIGTERM before a hard kill. Your SIGTERM handler uses this.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: shoplite-notification-worker
+          envFrom:
+            - configMapRef:
+                name: app-config
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

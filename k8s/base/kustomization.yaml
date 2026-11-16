@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - inventory-db.yaml
+  - order-db.yaml
+  - redis.yaml
+  - inventory-service.yaml
+  - order-service.yaml
+  - notification-worker.yaml
+
+# Config shared by every environment. Overlays ADD to this.
+configMapGenerator:
+  - name: app-config
+    literals:
+      - INVENTORY_URL=http://inventory-service:8000
+      - REDIS_URL=redis://redis:6379/0
+      - INVENTORY_TIMEOUT_SECONDS=2.0

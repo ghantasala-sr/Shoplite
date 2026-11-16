@@ -42,7 +42,7 @@ jobs:
 
       - name: Tear down
         if: always()
-        run: docker compose down
+        run: docker compose down || true
 
   # 3. Only on main: build multi-arch images (Intel/AMD + Apple/ARM), tagged with the git SHA
   build-and-push:

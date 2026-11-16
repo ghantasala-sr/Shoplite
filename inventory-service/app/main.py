@@ -47,7 +47,7 @@ class ReserveRequest(BaseModel):
 
 @app.get("/healthz")  # LIVENESS: is the process alive? No dependency checks.
 async def healthz():
-    return {"status": "ok"}
+    return {"status": "ok","service": "inventory"}
 
 
 @app.get("/readyz")  # READINESS: can I serve traffic? Checks my own database.

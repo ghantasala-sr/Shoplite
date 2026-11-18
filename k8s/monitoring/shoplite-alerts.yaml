@@ -1,0 +1,63 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shoplite-alerts
+spec:
+  groups:
+    - name: shoplite
+      rules:
+        # SLO: 99.5% success. Short windows so you can see it fire during experiments;
+        # production would use longer windows and "burn rate" alerts.
+        - alert: ShopLiteHighErrorRate
+          expr: |
+            sum by (namespace, app) (rate(http_requests_total{status=~"5.."}[2m]))
+              /
+            sum by (namespace, app) (rate(http_requests_total[2m]))
+              > 0.05
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.app }} in {{ $labels.namespace }}: over 5% of requests failing"
+
+        # SLO: p95 under 500ms
+        - alert: ShopLiteHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le, namespace, app) (rate(http_request_duration_seconds_bucket[2m]))
+            ) > 0.5
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.app }} in {{ $labels.namespace }}: p95 latency above 500ms"
+
+        # Customers' notifications are falling behind
+        - alert: ShopLiteNotificationBacklog
+          expr: max by (namespace) (notification_stream_lag) > 20
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}: {{ $value }} notifications waiting"
+
+        # A whole service has zero healthy pods
+        - alert: ShopLiteNoAvailablePods
+          expr: |
+            kube_deployment_status_replicas_available{
+              namespace=~"shoplite-.*",
+              deployment=~"inventory-service|order-service|notification-worker"
+            } == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.deployment }} in {{ $labels.namespace }} has no available pods"
+
+        # Something keeps crashing
+        - alert: ShopLitePodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"shoplite-.*"}[10m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} restarted more than twice in 10 minutes"

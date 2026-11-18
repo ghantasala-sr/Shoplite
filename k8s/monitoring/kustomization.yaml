@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - shoplite-alerts.yaml       # created in Step 6
+
+configMapGenerator:
+  - name: shoplite-dashboard
+    files:
+      - shoplite-dashboard.json
+    options:
+      labels:
+        grafana_dashboard: "1"   # Grafana auto-loads ConfigMaps with this label
+      disableNameSuffixHash: true

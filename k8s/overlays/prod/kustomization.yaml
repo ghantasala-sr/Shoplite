@@ -32,10 +32,10 @@ replicas:
 images:
   - name: shoplite-inventory-service
     newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
-    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c
+    newTag: 3439854c261cf406072b03e117db6a6d5bcf3822
   - name: shoplite-order-service
     newName: ghcr.io/ghantasala-sr/shoplite-order-service
-    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c
+    newTag: 3439854c261cf406072b03e117db6a6d5bcf3822
   - name: shoplite-notification-worker
     newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
-    newTag: e02e988bc007263fc537e53ddf05fa07c1a8089c
+    newTag: 3439854c261cf406072b03e117db6a6d5bcf3822

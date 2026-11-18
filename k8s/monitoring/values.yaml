@@ -1,0 +1,23 @@
+grafana:
+  adminPassword: admin            # learning only
+
+prometheus:
+  prometheusSpec:
+    # Discover monitors, rules and dashboards from ANY namespace and label
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 2d
+    resources:
+      requests:
+        memory: 400Mi
+
+# These control-plane parts aren't reachable in kind; disabling avoids false alerts
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

@@ -1,0 +1,31 @@
+# Scrape /metrics on the two APIs
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shoplite-http
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [inventory-service, order-service]
+  podTargetLabels: [app]      # copy the pod's "app" label onto every metric
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+# Scrape the worker's metrics server
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shoplite-worker
+spec:
+  selector:
+    matchLabels:
+      app: notification-worker
+  podTargetLabels: [app]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

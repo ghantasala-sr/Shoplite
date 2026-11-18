@@ -18,6 +18,9 @@ spec:
       containers:
         - name: worker
           image: shoplite-notification-worker
+          ports:
+            - name: metrics
+              containerPort: 9100
           envFrom:
             - configMapRef:
                 name: app-config

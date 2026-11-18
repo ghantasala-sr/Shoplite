@@ -43,7 +43,8 @@ spec:
         - name: app
           image: shoplite-inventory-service
           ports:
-            - containerPort: 8000
+            - name: http 
+              containerPort: 8000
           envFrom:
             - configMapRef:
                 name: app-config

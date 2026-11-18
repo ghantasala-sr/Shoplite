@@ -7,20 +7,22 @@ import asyncpg
 import httpx
 import redis.asyncio as redis
 from fastapi import FastAPI, HTTPException
+from prometheus_client import Counter
 from pydantic import BaseModel, Field
+
+from app.obs import instrument_app, request_id_var, setup_logging
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
 INVENTORY_URL = os.environ["INVENTORY_URL"]
-# Every network call needs a timeout. Without one, a slow dependency hangs YOU too.
 INVENTORY_TIMEOUT = float(os.environ.get("INVENTORY_TIMEOUT_SECONDS", "2.0"))
 STREAM = "orders"
 
-logging.basicConfig(
-    level=os.environ.get("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s order-service %(message)s",
-)
+setup_logging("order-service")
 log = logging.getLogger(__name__)
+
+# Business metric: every order attempt, labelled by what happened
+ORDERS = Counter("orders_total", "Order attempts by outcome", ["result"])
 
 pool: asyncpg.Pool | None = None
 rds: redis.Redis | None = None
@@ -32,7 +34,6 @@ async def lifespan(app: FastAPI):
     global pool, rds, http
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
     rds = redis.from_url(REDIS_URL, decode_responses=True)
-    # One shared HTTP client = connection reuse (much faster than a new client per request)
     http = httpx.AsyncClient(base_url=INVENTORY_URL, timeout=INVENTORY_TIMEOUT)
     log.info("order-service started")
     yield
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="order-service", lifespan=lifespan)
+instrument_app(app)
 
 
 class OrderRequest(BaseModel):
@@ -56,9 +58,6 @@ async def healthz():
 
 @app.get("/readyz")
 async def readyz():
-    # Check only MY dependencies (my DB, my Redis), NOT inventory-service.
-    # If every service's readiness checked every downstream service,
-    # one sick service would mark the whole platform "not ready". That's a cascading failure.
     try:
         await pool.fetchval("SELECT 1")
         await rds.ping()
@@ -69,35 +68,49 @@ async def readyz():
 
 @app.post("/orders", status_code=201)
 async def create_order(req: OrderRequest):
-    # 1. Reserve stock (synchronous call to another service)
+    rid = request_id_var.get()
+
+    # 1. Reserve stock, passing our request ID along so inventory logs it too
     try:
-        resp = await http.post("/reserve", json=req.model_dump())
+        resp = await http.post(
+            "/reserve", json=req.model_dump(), headers={"x-request-id": rid}
+        )
     except httpx.TimeoutException:
-        log.warning("inventory timed out sku=%s", req.sku)
+        ORDERS.labels("inventory_timeout").inc()
+        log.warning("inventory timed out", extra={"fields": {"sku": req.sku}})
         raise HTTPException(503, "inventory service timed out")
     except httpx.RequestError as e:
-        log.warning("inventory unreachable: %s", e)
+        ORDERS.labels("inventory_unavailable").inc()
+        log.warning("inventory unreachable", extra={"fields": {"error": repr(e)}})
         raise HTTPException(503, "inventory service unavailable")
 
     if resp.status_code == 409:
+        ORDERS.labels("out_of_stock").inc()
         raise HTTPException(409, "out of stock")
     if resp.status_code != 200:
-        log.error("unexpected inventory response %s: %s", resp.status_code, resp.text)
+        ORDERS.labels("inventory_error").inc()
+        log.error("unexpected inventory response", extra={"fields": {"inventory_status": resp.status_code}})
         raise HTTPException(502, "inventory service error")
 
-    # 2. Save the order in MY database
+    # 2. Save the order
     order_id = uuid.uuid4()
     await pool.execute(
         "INSERT INTO orders (id, sku, quantity, status) VALUES ($1, $2, $3, 'CONFIRMED')",
         order_id, req.sku, req.quantity,
     )
 
-    # 3. Publish an event. Whoever cares (notifications, analytics) consumes it later.
-    # Known gap: if we crash between step 2 and 3, the event is lost.
-    # That's the "dual write problem"; we fix it later with the Outbox pattern.
-    await rds.xadd(STREAM, {"order_id": str(order_id), "sku": req.sku, "quantity": str(req.quantity)})
+    # 3. Publish the event, carrying the request ID to the worker
+    await rds.xadd(STREAM, {
+        "order_id": str(order_id),
+        "sku": req.sku,
+        "quantity": str(req.quantity),
+        "request_id": rid,
+    })
 
-    log.info("order created id=%s sku=%s qty=%s", order_id, req.sku, req.quantity)
+    ORDERS.labels("created").inc()
+    log.info("order created", extra={"fields": {
+        "order_id": str(order_id), "sku": req.sku, "quantity": req.quantity,
+    }})
     return {"id": str(order_id), "sku": req.sku, "quantity": req.quantity, "status": "CONFIRMED"}
 
 

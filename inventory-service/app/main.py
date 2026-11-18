@@ -1,21 +1,25 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
 
 import asyncpg
 from fastapi import FastAPI, HTTPException
+from prometheus_client import Counter
 from pydantic import BaseModel, Field
 
-# Config from environment. os.environ[...] crashes at startup if missing (fail fast).
-DATABASE_URL = os.environ["DATABASE_URL"]
-# Demo data: ON locally and in staging, NEVER in production
-SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA", "false").lower() == "true"
+from app.obs import instrument_app, setup_logging
 
-logging.basicConfig(
-    level=os.environ.get("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s inventory-service %(message)s",
-)
+DATABASE_URL = os.environ["DATABASE_URL"]
+SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA", "false").lower() == "true"
+# Fault injection for experiments: artificial delay on /reserve. Always 0 normally.
+ARTIFICIAL_DELAY_MS = int(os.environ.get("ARTIFICIAL_DELAY_MS", "0"))
+
+setup_logging("inventory-service")
 log = logging.getLogger(__name__)
+
+# Business metric: how many reservations succeed vs get rejected
+RESERVATIONS = Counter("inventory_reservations_total", "Stock reservation attempts", ["result"])
 
 pool: asyncpg.Pool | None = None
 
@@ -24,7 +28,6 @@ pool: asyncpg.Pool | None = None
 async def lifespan(app: FastAPI):
     global pool
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
-    # Schema is now owned by Alembic migrations, not by the app.
     if SEED_DEMO_DATA:
         await pool.execute("""
             INSERT INTO stock (sku, quantity)
@@ -38,6 +41,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="inventory-service", lifespan=lifespan)
+instrument_app(app)
 
 
 class ReserveRequest(BaseModel):
@@ -45,12 +49,12 @@ class ReserveRequest(BaseModel):
     quantity: int = Field(gt=0)
 
 
-@app.get("/healthz")  # LIVENESS: is the process alive? No dependency checks.
+@app.get("/healthz")
 async def healthz():
-    return {"status": "ok","service": "inventory"}
+    return {"status": "ok", "service": "inventory"}
 
 
-@app.get("/readyz")  # READINESS: can I serve traffic? Checks my own database.
+@app.get("/readyz")
 async def readyz():
     try:
         await pool.fetchval("SELECT 1")
@@ -69,7 +73,9 @@ async def get_stock(sku: str):
 
 @app.post("/reserve")
 async def reserve(req: ReserveRequest):
-    # Check and decrement in ONE atomic statement, so it never oversells under concurrency.
+    if ARTIFICIAL_DELAY_MS:
+        await asyncio.sleep(ARTIFICIAL_DELAY_MS / 1000)
+
     row = await pool.fetchrow(
         """
         UPDATE stock SET quantity = quantity - $2
@@ -79,6 +85,11 @@ async def reserve(req: ReserveRequest):
         req.sku, req.quantity,
     )
     if row is None:
+        RESERVATIONS.labels("rejected").inc()
         raise HTTPException(409, "insufficient stock or unknown sku")
-    log.info("reserved sku=%s qty=%s remaining=%s", req.sku, req.quantity, row["quantity"])
+
+    RESERVATIONS.labels("success").inc()
+    log.info("reserved", extra={"fields": {
+        "sku": req.sku, "quantity": req.quantity, "remaining": row["quantity"],
+    }})
     return {"sku": req.sku, "remaining": row["quantity"]}

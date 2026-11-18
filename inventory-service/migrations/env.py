@@ -1,6 +1,6 @@
 import os
 
-from alembic import context
+from alembic import context 
 from sqlalchemy import create_engine, text
 
 from logging.config import fileConfig

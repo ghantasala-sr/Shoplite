@@ -99,6 +99,58 @@
           "legendFormat": "{{pod}}"
         }
       ]
+    },
+        {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Inventory circuit breaker (0 closed, 1 open, 2 half-open)",
+      "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 2 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (pod) (inventory_circuit_state{namespace=\"$namespace\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Outbox: events waiting to publish",
+      "gridPos": { "x": 12, "y": 24, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(outbox_pending_events{namespace=\"$namespace\"})",
+          "legendFormat": "pending"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Retries and replays (per second)",
+      "gridPos": { "x": 0, "y": 32, "w": 24, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(inventory_call_retries_total{namespace=\"$namespace\"}[1m]))",
+          "legendFormat": "order → inventory retries"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(inventory_reservations_total{namespace=\"$namespace\",result=\"replayed\"}[1m]))",
+          "legendFormat": "reservations replayed (retry deduplicated)"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(orders_total{namespace=\"$namespace\",result=\"replayed\"}[1m]))",
+          "legendFormat": "orders replayed (idempotency key)"
+        }
+      ]
     }
   ]
 }

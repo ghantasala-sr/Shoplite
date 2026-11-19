@@ -61,3 +61,27 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.pod }} restarted more than twice in 10 minutes"
+        
+        - alert: ShopLiteCircuitOpen
+          expr: max by (namespace) (inventory_circuit_state) == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}: order-service stopped calling inventory (circuit open)"
+
+        - alert: ShopLiteOutboxBacklog
+          expr: max by (namespace) (outbox_pending_events) > 50
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}: {{ $value }} events stuck in the outbox (is Redis down?)"
+
+        - alert: ShopLiteWorkerRedisDown
+          expr: min by (namespace) (notification_redis_up) == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.namespace }}: notification worker cannot reach Redis"

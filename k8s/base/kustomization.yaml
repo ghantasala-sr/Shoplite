@@ -16,4 +16,4 @@ configMapGenerator:
     literals:
       - INVENTORY_URL=http://inventory-service:8000
       - REDIS_URL=redis://redis:6379/0
-      - INVENTORY_TIMEOUT_SECONDS=2.0
+      - INVENTORY_TIMEOUT_SECONDS=1.0

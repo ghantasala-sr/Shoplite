@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 NOTIFICATIONS = Counter("notifications_total", "Notifications processed", ["result"])
 SEND_SECONDS = Histogram("notification_send_seconds", "Time to send one notification")
 STREAM_LAG = Gauge("notification_stream_lag", "Events not yet delivered to the consumer group")
-
+REDIS_UP = Gauge("notification_redis_up", "1 if the worker can reach Redis, else 0")
 running = True
 
 
@@ -70,16 +70,37 @@ def update_lag(r: redis.Redis) -> None:
     except redis.exceptions.ResponseError:
         pass
 
-
-def main() -> None:
-    start_http_server(METRICS_PORT)  # serves /metrics for Prometheus
-    r = redis.from_url(REDIS_URL, decode_responses=True)
+def ensure_group(r: redis.Redis) -> None:
     try:
         r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
         log.info("created consumer group")
     except redis.exceptions.ResponseError as e:
         if "BUSYGROUP" not in str(e):
             raise
+
+
+def connect_with_retry() -> redis.Redis:
+    """Keep trying to reach Redis with exponential backoff, instead of crashing."""
+    delay = 0.5
+    while running:
+        try:
+            r = redis.from_url(REDIS_URL, decode_responses=True)
+            r.ping()
+            REDIS_UP.set(1)
+            return r
+        except redis.exceptions.ConnectionError as e:
+            REDIS_UP.set(0)
+            log.warning("redis unreachable, retrying",
+                        extra={"fields": {"error": repr(e), "retry_in_s": delay}})
+            time.sleep(delay)
+            delay = min(delay * 2, 10)
+    raise SystemExit(0)
+
+
+def main() -> None:
+    start_http_server(METRICS_PORT)
+    r = connect_with_retry()
+    ensure_group(r)
 
     # Retry my own pending messages from before a restart
     resp = r.xreadgroup(GROUP, CONSUMER, {STREAM: "0"}, count=100)
@@ -89,18 +110,30 @@ def main() -> None:
             process(r, messages)
 
     log.info("worker listening", extra={"fields": {"consumer": CONSUMER}})
+    delay = 0.5
     while running:
-        update_lag(r)
-
-        # Claim messages stuck for >60s with workers that died
-        _next, claimed, *_ = r.xautoclaim(STREAM, GROUP, CONSUMER, min_idle_time=60_000, count=10)
-        if claimed:
-            log.info("claimed stuck messages", extra={"fields": {"count": len(claimed)}})
-            process(r, claimed)
-
-        resp = r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=5000)
-        for _stream, messages in resp or []:
-            process(r, messages)
+        try:
+            update_lag(r)
+            _next, claimed, *_ = r.xautoclaim(STREAM, GROUP, CONSUMER, min_idle_time=60_000, count=10)
+            if claimed:
+                log.info("claimed stuck messages", extra={"fields": {"count": len(claimed)}})
+                process(r, claimed)
+            resp = r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=5000)
+            for _stream, messages in resp or []:
+                process(r, messages)
+            REDIS_UP.set(1)
+            delay = 0.5
+        except redis.exceptions.ConnectionError as e:
+            REDIS_UP.set(0)
+            log.warning("lost redis connection, retrying",
+                        extra={"fields": {"error": repr(e), "retry_in_s": delay}})
+            time.sleep(delay)
+            delay = min(delay * 2, 10)
+        except redis.exceptions.ResponseError as e:
+            if "NOGROUP" in str(e):  # Redis came back without our group: recreate it
+                ensure_group(r)
+            else:
+                raise
 
     log.info("worker stopped cleanly")
 

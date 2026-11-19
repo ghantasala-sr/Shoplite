@@ -24,6 +24,7 @@ services:
 
   redis:
     image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -67,7 +68,7 @@ services:
       DATABASE_URL: postgresql://app:app@order-db:5432/orders
       REDIS_URL: redis://redis:6379/0
       INVENTORY_URL: http://inventory-service:8000
-      INVENTORY_TIMEOUT_SECONDS: "2.0"
+      INVENTORY_TIMEOUT_SECONDS: "1.0"
     ports:
       - "8002:8000"
     depends_on:

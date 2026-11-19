@@ -1,13 +1,18 @@
+import asyncio
+import json
 import logging
 import os
+import random
+import time
 import uuid
 from contextlib import asynccontextmanager
 
 import asyncpg
 import httpx
 import redis.asyncio as redis
-from fastapi import FastAPI, HTTPException
-from prometheus_client import Counter
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
+from prometheus_client import Counter, Gauge
 from pydantic import BaseModel, Field
 
 from app.obs import instrument_app, request_id_var, setup_logging
@@ -15,28 +20,197 @@ from app.obs import instrument_app, request_id_var, setup_logging
 DATABASE_URL = os.environ["DATABASE_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
 INVENTORY_URL = os.environ["INVENTORY_URL"]
-INVENTORY_TIMEOUT = float(os.environ.get("INVENTORY_TIMEOUT_SECONDS", "2.0"))
+# Per-attempt timeout. With retries, the worst case is roughly attempts x timeout.
+INVENTORY_TIMEOUT = float(os.environ.get("INVENTORY_TIMEOUT_SECONDS", "1.0"))
+RETRY_ATTEMPTS = int(os.environ.get("INVENTORY_RETRY_ATTEMPTS", "3"))
 STREAM = "orders"
 
 setup_logging("order-service")
 log = logging.getLogger(__name__)
 
-# Business metric: every order attempt, labelled by what happened
 ORDERS = Counter("orders_total", "Order attempts by outcome", ["result"])
+INVENTORY_RETRIES = Counter("inventory_call_retries_total", "Retried calls to inventory-service")
+CIRCUIT_STATE = Gauge("inventory_circuit_state", "Inventory circuit: 0=closed, 1=open, 2=half-open")
+OUTBOX_PENDING = Gauge("outbox_pending_events", "Events saved but not yet published to Redis")
 
 pool: asyncpg.Pool | None = None
 rds: redis.Redis | None = None
 http: httpx.AsyncClient | None = None
 
 
+# ---------------------------------------------------------------------------
+# Circuit breaker
+# ---------------------------------------------------------------------------
+class CircuitOpenError(Exception):
+    pass
+
+
+class CircuitBreaker:
+    """Stop calling a dependency that keeps failing, then test it again after a cool-down.
+
+    CLOSED    : normal, calls go through, failures are counted
+    OPEN      : too many failures, calls fail instantly (no waiting for timeouts)
+    HALF-OPEN : cool-down over, let ONE trial call through; success closes, failure reopens
+    """
+
+    def __init__(self, failure_threshold: int = 5, reset_after_seconds: float = 10.0):
+        self.failure_threshold = failure_threshold
+        self.reset_after = reset_after_seconds
+        self.failures = 0
+        self.opened_at: float | None = None
+        self.trial_in_flight = False
+        CIRCUIT_STATE.set(0)
+
+    def before_call(self) -> None:
+        if self.opened_at is None:
+            return  # CLOSED
+        if time.monotonic() - self.opened_at < self.reset_after:
+            raise CircuitOpenError()  # OPEN
+        if self.trial_in_flight:
+            raise CircuitOpenError()  # HALF-OPEN, someone else is testing
+        self.trial_in_flight = True
+        CIRCUIT_STATE.set(2)
+
+    def record_success(self) -> None:
+        if self.opened_at is not None:
+            log.info("circuit closed: inventory recovered")
+        self.failures = 0
+        self.opened_at = None
+        self.trial_in_flight = False
+        CIRCUIT_STATE.set(0)
+
+    def record_failure(self) -> None:
+        self.failures += 1
+        was_closed = self.opened_at is None
+        self.trial_in_flight = False
+        if not was_closed or self.failures >= self.failure_threshold:
+            if was_closed:
+                log.warning("circuit opened: inventory keeps failing",
+                            extra={"fields": {"failures": self.failures}})
+            self.opened_at = time.monotonic()
+            CIRCUIT_STATE.set(1)
+
+
+breaker = CircuitBreaker()
+
+
+# ---------------------------------------------------------------------------
+# Calls to inventory
+# ---------------------------------------------------------------------------
+class InventoryUnavailable(Exception):
+    def __init__(self, reason: str):
+        self.reason = reason
+
+
+async def reserve_stock(reservation_id: uuid.UUID, sku: str, quantity: int) -> httpx.Response:
+    """Reserve with retries (exponential backoff + jitter) behind a circuit breaker.
+    Retrying is safe ONLY because /reserve is idempotent on reservation_id."""
+    payload = {"reservation_id": str(reservation_id), "sku": sku, "quantity": quantity}
+    headers = {"x-request-id": request_id_var.get()}
+    reason = "unavailable"
+
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            breaker.before_call()
+        except CircuitOpenError:
+            raise InventoryUnavailable("circuit_open")
+
+        try:
+            resp = await http.post("/reserve", json=payload, headers=headers)
+        except httpx.TimeoutException:
+            reason = "timeout"
+            breaker.record_failure()
+        except httpx.RequestError:
+            reason = "unavailable"
+            breaker.record_failure()
+        else:
+            if resp.status_code < 500:
+                breaker.record_success()  # 409 out-of-stock means inventory is HEALTHY
+                return resp
+            reason = "server_error"
+            breaker.record_failure()
+
+        if attempt < RETRY_ATTEMPTS:
+            INVENTORY_RETRIES.inc()
+            # "Full jitter": a random wait up to 0.2s, then 0.4s. Without randomness,
+            # every pod retries at the same instant and hammers inventory in waves.
+            delay = random.uniform(0, 0.1 * 2 ** attempt)
+            log.warning("retrying inventory call", extra={"fields": {
+                "attempt": attempt, "reason": reason, "sleep_s": round(delay, 3),
+            }})
+            await asyncio.sleep(delay)
+
+    raise InventoryUnavailable(reason)
+
+
+async def release_stock(reservation_id: uuid.UUID) -> None:
+    """Compensation: give the stock back. Best effort; idempotent on the inventory side."""
+    try:
+        await http.post(
+            "/release",
+            json={"reservation_id": str(reservation_id)},
+            headers={"x-request-id": request_id_var.get()},
+        )
+        log.info("reservation released", extra={"fields": {"reservation_id": str(reservation_id)}})
+    except httpx.HTTPError as e:
+        log.error("could not release reservation: stock leaked until fixed",
+                  extra={"fields": {"reservation_id": str(reservation_id), "error": repr(e)}})
+
+
+# ---------------------------------------------------------------------------
+# Outbox relay: copies saved events into Redis in the background
+# ---------------------------------------------------------------------------
+async def publish_batch() -> int:
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            rows = await conn.fetch("""
+                SELECT id, payload FROM outbox
+                 WHERE published_at IS NULL
+                 ORDER BY id
+                 LIMIT 100
+                   FOR UPDATE SKIP LOCKED
+            """)
+            for row in rows:
+                await rds.xadd(STREAM, json.loads(row["payload"]))
+                await conn.execute("UPDATE outbox SET published_at = now() WHERE id = $1", row["id"])
+    return len(rows)
+
+
+async def outbox_relay() -> None:
+    loops = 0
+    while True:
+        try:
+            published = await publish_batch()
+            if published:
+                log.info("outbox published", extra={"fields": {"count": published}})
+        except Exception as e:
+            # Redis down? Rows stay unpublished; nothing is lost. Try again in 1s.
+            log.warning("outbox relay failed, will retry", extra={"fields": {"error": repr(e)}})
+        try:
+            OUTBOX_PENDING.set(await pool.fetchval(
+                "SELECT count(*) FROM outbox WHERE published_at IS NULL"
+            ))
+            loops += 1
+            if loops % 300 == 0:  # about every 5 minutes: keep the table from growing forever
+                await pool.execute("DELETE FROM outbox WHERE published_at < now() - interval '1 day'")
+        except Exception:
+            pass
+        await asyncio.sleep(1)
+
+
+# ---------------------------------------------------------------------------
+# App
+# ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pool, rds, http
     pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
     rds = redis.from_url(REDIS_URL, decode_responses=True)
     http = httpx.AsyncClient(base_url=INVENTORY_URL, timeout=INVENTORY_TIMEOUT)
+    relay_task = asyncio.create_task(outbox_relay())
     log.info("order-service started")
     yield
+    relay_task.cancel()
     await http.aclose()
     await rds.aclose()
     await pool.close()
@@ -51,6 +225,12 @@ class OrderRequest(BaseModel):
     quantity: int = Field(gt=0)
 
 
+def replay(row) -> JSONResponse:
+    """Return a previously created order, exactly like the first time."""
+    body = {"id": str(row["id"]), "sku": row["sku"], "quantity": row["quantity"], "status": row["status"]}
+    return JSONResponse(status_code=201, content=body, headers={"Idempotent-Replayed": "true"})
+
+
 @app.get("/healthz")
 async def healthz():
     return {"status": "ok"}
@@ -58,54 +238,79 @@ async def healthz():
 
 @app.get("/readyz")
 async def readyz():
+    # Redis is no longer checked: with the outbox, checkout works even when Redis is down
     try:
         await pool.fetchval("SELECT 1")
-        await rds.ping()
     except Exception:
-        raise HTTPException(503, "dependency unavailable")
+        raise HTTPException(503, "database unavailable")
     return {"status": "ready"}
 
 
 @app.post("/orders", status_code=201)
-async def create_order(req: OrderRequest):
-    rid = request_id_var.get()
-
-    # 1. Reserve stock, passing our request ID along so inventory logs it too
-    try:
-        resp = await http.post(
-            "/reserve", json=req.model_dump(), headers={"x-request-id": rid}
+async def create_order(req: OrderRequest, idempotency_key: str | None = Header(default=None)):
+    # 1. Same Idempotency-Key as before? Return the original order, don't buy again.
+    if idempotency_key:
+        existing = await pool.fetchrow(
+            "SELECT * FROM orders WHERE idempotency_key = $1", idempotency_key
         )
-    except httpx.TimeoutException:
-        ORDERS.labels("inventory_timeout").inc()
-        log.warning("inventory timed out", extra={"fields": {"sku": req.sku}})
-        raise HTTPException(503, "inventory service timed out")
-    except httpx.RequestError as e:
-        ORDERS.labels("inventory_unavailable").inc()
-        log.warning("inventory unreachable", extra={"fields": {"error": repr(e)}})
-        raise HTTPException(503, "inventory service unavailable")
+        if existing:
+            ORDERS.labels("replayed").inc()
+            return replay(existing)
+
+    order_id = uuid.uuid4()
+
+    # 2. Reserve stock (retries + circuit breaker inside)
+    try:
+        resp = await reserve_stock(order_id, req.sku, req.quantity)
+    except InventoryUnavailable as e:
+        ORDERS.labels(f"inventory_{e.reason}").inc()
+        log.warning("inventory unavailable", extra={"fields": {"reason": e.reason}})
+        if e.reason in ("timeout", "server_error"):
+            # The reservation MIGHT have succeeded before the failure. Undo it to be safe.
+            await release_stock(order_id)
+        raise HTTPException(503, f"inventory unavailable ({e.reason})")
 
     if resp.status_code == 409:
         ORDERS.labels("out_of_stock").inc()
         raise HTTPException(409, "out of stock")
     if resp.status_code != 200:
         ORDERS.labels("inventory_error").inc()
-        log.error("unexpected inventory response", extra={"fields": {"inventory_status": resp.status_code}})
+        log.error("unexpected inventory response",
+                  extra={"fields": {"inventory_status": resp.status_code}})
         raise HTTPException(502, "inventory service error")
 
-    # 2. Save the order
-    order_id = uuid.uuid4()
-    await pool.execute(
-        "INSERT INTO orders (id, sku, quantity, status) VALUES ($1, $2, $3, 'CONFIRMED')",
-        order_id, req.sku, req.quantity,
-    )
-
-    # 3. Publish the event, carrying the request ID to the worker
-    await rds.xadd(STREAM, {
+    # 3. Save the order AND its event in ONE transaction: both commit or neither
+    event = {
         "order_id": str(order_id),
         "sku": req.sku,
         "quantity": str(req.quantity),
-        "request_id": rid,
-    })
+        "request_id": request_id_var.get(),
+    }
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """INSERT INTO orders (id, sku, quantity, status, idempotency_key)
+                       VALUES ($1, $2, $3, 'CONFIRMED', $4)""",
+                    order_id, req.sku, req.quantity, idempotency_key,
+                )
+                await conn.execute(
+                    "INSERT INTO outbox (payload) VALUES ($1::jsonb)", json.dumps(event)
+                )
+    except asyncpg.UniqueViolationError:
+        # Two requests with the same key raced, and the other one saved first.
+        # Undo OUR reservation and return THEIR order.
+        await release_stock(order_id)
+        existing = await pool.fetchrow(
+            "SELECT * FROM orders WHERE idempotency_key = $1", idempotency_key
+        )
+        ORDERS.labels("replayed").inc()
+        return replay(existing)
+    except Exception:
+        # Saving failed after stock was reserved: give the stock back (compensation)
+        await release_stock(order_id)
+        ORDERS.labels("save_failed").inc()
+        raise
 
     ORDERS.labels("created").inc()
     log.info("order created", extra={"fields": {

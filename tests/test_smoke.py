@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+import uuid
 
 INVENTORY = "http://localhost:8001"
 ORDERS = "http://localhost:8002"
@@ -69,3 +70,38 @@ def test_no_oversell_under_concurrency():
     assert codes.count(201) == stock          # exactly the available stock sold
     assert codes.count(409) == 20             # the rest rejected
     assert httpx.get(f"{INVENTORY}/stock/MUG-1").json()["quantity"] == 0
+
+def test_idempotency_key_prevents_double_order():
+    key = f"test-{uuid.uuid4()}"
+    before = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+
+    headers = {"Idempotency-Key": key}
+    r1 = httpx.post(f"{ORDERS}/orders", json={"sku": "BOOK-1", "quantity": 1}, headers=headers)
+    r2 = httpx.post(f"{ORDERS}/orders", json={"sku": "BOOK-1", "quantity": 1}, headers=headers)
+
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.json()["id"] == r2.json()["id"]                 # same order returned
+    assert r2.headers.get("idempotent-replayed") == "true"
+    after = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+    assert after == before - 1                                # charged ONCE
+
+
+def test_reserve_is_idempotent():
+    rid = str(uuid.uuid4())
+    before = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+    for _ in range(3):  # the same reservation, sent three times (like retries)
+        r = httpx.post(f"{INVENTORY}/reserve",
+                       json={"reservation_id": rid, "sku": "BOOK-1", "quantity": 1})
+        assert r.status_code == 200
+    after = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+    assert after == before - 1
+
+
+def test_release_returns_stock_once():
+    rid = str(uuid.uuid4())
+    before = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+    httpx.post(f"{INVENTORY}/reserve", json={"reservation_id": rid, "sku": "BOOK-1", "quantity": 2})
+    assert httpx.post(f"{INVENTORY}/release", json={"reservation_id": rid}).json()["released"] is True
+    assert httpx.post(f"{INVENTORY}/release", json={"reservation_id": rid}).json()["released"] is False
+    after = httpx.get(f"{INVENTORY}/stock/BOOK-1").json()["quantity"]
+    assert after == before

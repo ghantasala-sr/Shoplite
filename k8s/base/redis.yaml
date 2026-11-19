@@ -9,10 +9,11 @@ spec:
     - port: 6379
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: redis
 spec:
+  serviceName: redis
   replicas: 1
   selector:
     matchLabels:
@@ -25,9 +26,22 @@ spec:
       containers:
         - name: redis
           image: redis:7
+          # AOF: log every write to disk, fsync once per second
+          args: ["--appendonly", "yes", "--appendfsync", "everysec"]
           ports:
             - containerPort: 6379
           readinessProbe:
             exec:
               command: ["redis-cli", "ping"]
             periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

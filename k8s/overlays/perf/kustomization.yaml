@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shoplite-perf
+
+# Start from PROD: same images and settings
+resources:
+  - ../prod
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - SEED_DEMO_DATA=true     # disposable data is fine here
+
+# Lite: one of each, so we can find the knee of a single pod (removed in Step 7)
+replicas:
+  - name: inventory-service
+    count: 1
+  - name: order-service
+    count: 1
+  - name: notification-worker
+    count: 1

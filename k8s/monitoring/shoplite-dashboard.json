@@ -10,8 +10,8 @@
         "name": "namespace",
         "label": "Environment",
         "type": "custom",
-        "query": "shoplite-prod,shoplite-staging",
-        "current": { "text": "shoplite-prod", "value": "shoplite-prod" }
+        "query": "shoplite-perf,shoplite-prod,shoplite-staging",
+        "current": { "text": "shoplite-perf", "value": "shoplite-perf" }
       }
     ]
   },
@@ -149,6 +149,34 @@
           "refId": "C",
           "expr": "sum(rate(orders_total{namespace=\"$namespace\",result=\"replayed\"}[1m]))",
           "legendFormat": "orders replayed (idempotency key)"
+        }
+      ]
+    },
+        {
+      "id": 10,
+      "type": "timeseries",
+      "title": "CPU per pod (cores)",
+      "gridPos": { "x": 0, "y": 40, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\", container!=\"POD\"}[1m]))",
+          "legendFormat": "{{pod}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Available replicas",
+      "gridPos": { "x": 12, "y": 40, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (deployment) (kube_deployment_status_replicas_available{namespace=\"$namespace\"})",
+          "legendFormat": "{{deployment}}"
         }
       ]
     }

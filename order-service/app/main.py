@@ -23,6 +23,7 @@ INVENTORY_URL = os.environ["INVENTORY_URL"]
 # Per-attempt timeout. With retries, the worst case is roughly attempts x timeout.
 INVENTORY_TIMEOUT = float(os.environ.get("INVENTORY_TIMEOUT_SECONDS", "1.0"))
 RETRY_ATTEMPTS = int(os.environ.get("INVENTORY_RETRY_ATTEMPTS", "3"))
+DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "10"))
 STREAM = "orders"
 
 setup_logging("order-service")
@@ -204,7 +205,7 @@ async def outbox_relay() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pool, rds, http
-    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=DB_POOL_MAX)
     rds = redis.from_url(REDIS_URL, decode_responses=True)
     http = httpx.AsyncClient(base_url=INVENTORY_URL, timeout=INVENTORY_TIMEOUT)
     relay_task = asyncio.create_task(outbox_relay())

@@ -1,6 +1,9 @@
 grafana:
   adminPassword: admin            # learning only
 
+alertmanager:
+  enabled: false
+
 prometheus:
   prometheusSpec:
     # Discover monitors, rules and dashboards from ANY namespace and label

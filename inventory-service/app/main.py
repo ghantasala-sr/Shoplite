@@ -17,6 +17,7 @@ SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA", "false").lower() == "true"
 # Fault injection for experiments. Both are 0 normally.
 ARTIFICIAL_DELAY_MS = int(os.environ.get("ARTIFICIAL_DELAY_MS", "0"))
 FAULT_AFTER_COMMIT_RATE = float(os.environ.get("FAULT_AFTER_COMMIT_RATE", "0"))
+DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "10"))
 
 setup_logging("inventory-service")
 log = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ pool: asyncpg.Pool | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pool
-    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10)
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=DB_POOL_MAX)
     if SEED_DEMO_DATA:
         await pool.execute("""
             INSERT INTO stock (sku, quantity)

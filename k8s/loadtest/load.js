@@ -48,6 +48,17 @@ const profiles = {
       { target: 800, duration: '2m' },
     ],
   },
+    bigspike: {
+    executor: 'ramping-arrival-rate',
+    startRate: 5, timeUnit: '1s',
+    preAllocatedVUs: 50, maxVUs: 500,
+    stages: [
+      { target: 5, duration: '1m' },
+      { target: 600, duration: '10s' },   // well past one pod's ~130/s limit
+      { target: 600, duration: '3m' },
+      { target: 5, duration: '1m' },
+    ],
+  },
 };
 
 export const options = {

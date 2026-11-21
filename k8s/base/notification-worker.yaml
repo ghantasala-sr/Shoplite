@@ -4,7 +4,6 @@ kind: Deployment
 metadata:
   name: notification-worker
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: notification-worker

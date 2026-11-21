@@ -1,0 +1,17 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: notification-worker
+spec:
+  scaleTargetRef:
+    name: notification-worker
+  minReplicaCount: 2
+  maxReplicaCount: 8
+  pollingInterval: 15        # check every 15s
+  cooldownPeriod: 120        # wait 2 min before scaling down
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090
+        query: max(notification_stream_lag{namespace="shoplite-prod"})
+        threshold: "20"      # target: about 20 waiting events per worker

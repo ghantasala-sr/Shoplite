@@ -37,6 +37,17 @@ const profiles = {
       { target: 5, duration: '1m' },
     ],
   },
+    stress: {
+    executor: 'ramping-arrival-rate',
+    startRate: 50, timeUnit: '1s',
+    preAllocatedVUs: 50, maxVUs: 500,
+    stages: [
+      { target: 200, duration: '2m' },
+      { target: 400, duration: '2m' },
+      { target: 600, duration: '2m' },
+      { target: 800, duration: '2m' },
+    ],
+  },
 };
 
 export const options = {

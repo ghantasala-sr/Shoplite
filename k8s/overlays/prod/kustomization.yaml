@@ -5,6 +5,8 @@ namespace: shoplite-prod
 
 resources:
   - ../../base
+  - hpa.yaml
+  - worker-scaler.yaml
 
 configMapGenerator:
   - name: app-config
@@ -21,21 +23,21 @@ secretGenerator:
       - ORDER_DATABASE_URL=postgresql://app:prod-different-pass@order-db:5432/orders
 
 # Prod runs multiple copies: survives a pod dying, and rolling deploys get interesting
-replicas:
-  - name: inventory-service
-    count: 3
-  - name: order-service
-    count: 3
-  - name: notification-worker
-    count: 2
+# replicas:
+#   - name: inventory-service
+#     count: 3
+#   - name: order-service
+#     count: 3
+#   - name: notification-worker
+#     count: 2
 
 images:
   - name: shoplite-inventory-service
     newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
-    newTag: 596fdacff4302b9dc508a5f6dd66b97c40e4199a
+    newTag: d47b4d7756fca388c7071d53bac70012c1b96566
   - name: shoplite-order-service
     newName: ghcr.io/ghantasala-sr/shoplite-order-service
-    newTag: 596fdacff4302b9dc508a5f6dd66b97c40e4199a
+    newTag: d47b4d7756fca388c7071d53bac70012c1b96566
   - name: shoplite-notification-worker
     newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
-    newTag: 596fdacff4302b9dc508a5f6dd66b97c40e4199a
+    newTag: d47b4d7756fca388c7071d53bac70012c1b96566

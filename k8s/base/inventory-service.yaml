@@ -14,7 +14,6 @@ kind: Deployment
 metadata:
   name: inventory-service
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: inventory-service
@@ -60,6 +59,8 @@ spec:
               path: /readyz
               port: 8000
             periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
           # LIVENESS: failing = container RESTARTED
           livenessProbe:
             httpGet:
@@ -67,6 +68,8 @@ spec:
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           # On shutdown, wait 5s before stopping so the Service stops routing
           # traffic here first. Without this, a few requests fail during every deploy.
           lifecycle:

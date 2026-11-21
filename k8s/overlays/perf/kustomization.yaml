@@ -3,7 +3,6 @@ kind: Kustomization
 
 namespace: shoplite-perf
 
-# Start from PROD: same images and settings
 resources:
   - ../prod
 
@@ -11,13 +10,30 @@ configMapGenerator:
   - name: app-config
     behavior: merge
     literals:
-      - SEED_DEMO_DATA=true     # disposable data is fine here
+      - SEED_DEMO_DATA=true
 
-# Lite: one of each, so we can find the knee of a single pod (removed in Step 7)
-replicas:
-  - name: inventory-service
-    count: 1
-  - name: order-service
-    count: 1
-  - name: notification-worker
-    count: 1
+patches:
+  # Scale perf's workers on PERF's backlog, not prod's
+  - target:
+      kind: ScaledObject
+      name: notification-worker
+    patch: |-
+      - op: replace
+        path: /spec/triggers/0/metadata/query
+        value: max(notification_stream_lag{namespace="shoplite-perf"})
+      - op: replace
+        path: /spec/minReplicaCount
+        value: 1
+      - op: replace
+        path: /spec/maxReplicaCount
+        value: 4
+  # Lite: autoscale the APIs between 1 and 4 pods (prod uses 3 to 8)
+  - target:
+      kind: HorizontalPodAutoscaler
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4

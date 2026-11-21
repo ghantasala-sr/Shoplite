@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6
+spec:
+  backoffLimit: 0                 # never retry a load test automatically
+  ttlSecondsAfterFinished: 900    # clean up 15 minutes after finishing
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:0.54.0
+          args: ["run", "/scripts/load.js"]
+          env:
+            - name: PROFILE
+              value: "__PROFILE__"
+            - name: SKU
+              value: LOAD-SKU
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: k6-script

@@ -1,0 +1,8 @@
+# Lighter install for a laptop
+dex:
+  enabled: false            # single sign-on, not needed locally
+notifications:
+  enabled: false            # Slack/email notifications, not needed yet
+configs:
+  params:
+    server.insecure: true   # serve the UI over plain HTTP behind port-forward (local only)

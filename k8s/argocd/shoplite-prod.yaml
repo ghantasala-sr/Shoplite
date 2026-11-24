@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shoplite-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ghantasala-sr/Shoplite.git   # your URL from Step 2
+    targetRevision: main
+    path: k8s/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shoplite-prod
+  syncPolicy:
+    automated:
+      prune: true       # delete things that were removed from Git
+      selfHeal: true    # undo manual changes to things ArgoCD manages
+    syncOptions:
+      - CreateNamespace=true

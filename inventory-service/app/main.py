@@ -62,7 +62,7 @@ class ReleaseRequest(BaseModel):
 
 @app.get("/healthz")
 async def healthz():
-    return {"status": "ok", "service": "inventory"}
+    return {"status": "ok", "service": "inventory","deployed_by":"ArgoCD"}
 
 
 @app.get("/readyz")

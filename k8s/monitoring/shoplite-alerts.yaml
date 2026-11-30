@@ -85,3 +85,15 @@ spec:
             severity: critical
           annotations:
             summary: "{{ $labels.namespace }}: notification worker cannot reach Redis"
+
+                # End-to-end: orders flowing, but confirmations aren't being sent
+        - alert: ShopLiteNotificationsNotSent
+          expr: |
+            sum by (namespace) (rate(orders_total{result="created"}[5m])) > 0.5
+              and
+            sum by (namespace) (rate(notifications_total{result="sent"}[5m])) < 0.1
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.namespace }}: orders are being created but no confirmations are being sent"

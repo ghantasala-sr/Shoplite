@@ -9,6 +9,7 @@ resources:
   - order-service.yaml
   - notification-worker.yaml
   - monitoring.yaml
+  - hello.yaml
 
 # Config shared by every environment. Overlays ADD to this.
 configMapGenerator:

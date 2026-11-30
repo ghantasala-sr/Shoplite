@@ -108,6 +108,13 @@ docs/postmortems/   docs/runbooks/                         # operations
 scripts/promote.sh                                         # promotion by PR
 ```
 
+## Why these patterns matter for data systems
+
+The same problems show up in data pipelines: the transactional outbox is the basis of
+change-data-capture, idempotent consumers make at-least-once delivery safe, consumer lag is the
+key health signal for streaming jobs, and replaying a durable log is how pipelines recover from
+bad deploys. Next, the event backbone moves from Redis Streams to Kafka.
+
 ## Known gaps
 
 - Single-node cluster: no cluster autoscaler or node-failure testing yet

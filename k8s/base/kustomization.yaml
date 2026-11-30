@@ -14,7 +14,7 @@ resources:
 configMapGenerator:
   - name: app-config
     literals:
-      - INVENTORY_URL=http://inventory-service:8000
+      - INVENTORY_URL=http://inventory-service:8080
       - REDIS_URL=redis://redis:6379/0
       - INVENTORY_TIMEOUT_SECONDS=1.0
       - DB_POOL_MAX=10

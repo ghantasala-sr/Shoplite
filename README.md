@@ -1,5 +1,7 @@
 # ShopLite
 
+![CI](https://github.com/ghantasala-sr/Shoplite/actions/workflows/ci.yml/badge.svg)
+
 A small three-service order platform, built to learn what **operating software in
 production** involves: deploying it safely, observing it, load testing it until it
 breaks, surviving failures, and debugging incidents without knowing the cause in advance.
@@ -7,7 +9,7 @@ breaks, surviving failures, and debugging incidents without knowing the cause in
 Everything runs on a local Kubernetes cluster (kind). The application is deliberately
 simple; the operational practices around it are the point.
 
-![CI](https://github.com/ghantasala-sr/Shoplite/actions/workflows/ci.yml/badge.svg)
+
 
 **Highlights**
 - Load tested to the breaking point, then autoscaled: capacity ~400 → ~650 req/s, failures 9% → under 1%
@@ -110,10 +112,11 @@ scripts/promote.sh                                         # promotion by PR
 
 ## Why these patterns matter for data systems
 
-The same problems show up in data pipelines: the transactional outbox is the basis of
-change-data-capture, idempotent consumers make at-least-once delivery safe, consumer lag is the
-key health signal for streaming jobs, and replaying a durable log is how pipelines recover from
-bad deploys. Next, the event backbone moves from Redis Streams to Kafka.
+The same problems show up in data pipelines: the transactional outbox is commonly paired with
+change-data-capture (for example, Debezium streaming the outbox table to Kafka), idempotent
+consumers make at-least-once delivery safe, consumer lag is the key health signal for streaming
+jobs, and replaying a durable log is how pipelines recover from bad deploys. Next, the event
+backbone moves from Redis Streams to Kafka.
 
 ## Known gaps
 

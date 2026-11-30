@@ -7,6 +7,14 @@ breaks, surviving failures, and debugging incidents without knowing the cause in
 Everything runs on a local Kubernetes cluster (kind). The application is deliberately
 simple; the operational practices around it are the point.
 
+![CI](https://github.com/ghantasala-sr/Shoplite/actions/workflows/ci.yml/badge.svg)
+
+**Highlights**
+- Load tested to the breaking point, then autoscaled: capacity ~400 → ~650 req/s, failures 9% → under 1%
+- Three blind incident drills with blameless postmortems, including a silent failure where replaying a
+  transactional outbox recovered ~3,150 missed notifications with zero duplicates
+- GitOps with ArgoCD, deploys by pull request, credentials as Sealed Secrets, SLO-based alerting
+
 ## Architecture
 
 ```mermaid

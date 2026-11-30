@@ -5,6 +5,7 @@ namespace: shoplite-staging
 
 resources:
   - ../../base
+  - db-credentials.sealed.yaml
 
 configMapGenerator:
   - name: app-config
@@ -13,16 +14,7 @@ configMapGenerator:
       - LOG_LEVEL=DEBUG
       - SEED_DEMO_DATA=true  # demo data OK in staging
 
-# LEARNING ONLY: never commit real passwords to git.
-# Real teams use Sealed Secrets, External Secrets, or a cloud secret manager.
-secretGenerator:
-  - name: db-credentials
-    literals:
-      - POSTGRES_PASSWORD=staging-pass
-      - INVENTORY_DATABASE_URL=postgresql://app:staging-pass@inventory-db:5432/inventory
-      - ORDER_DATABASE_URL=postgresql://app:staging-pass@order-db:5432/orders
-
-# THIS is what "deploying a version" means: changing these tags.
+# DB credentials are a SealedSecret (db-credentials.sealed.yaml), encrypted for this cluster.
 images:
   - name: shoplite-inventory-service
     newName: ghcr.io/ghantasala-sr/shoplite-inventory-service

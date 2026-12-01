@@ -1,0 +1,23 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: orders-prod
+  labels:
+    strimzi.io/cluster: shoplite
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: 604800000   # 7 days
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: orders-staging
+  labels:
+    strimzi.io/cluster: shoplite
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 604800000

@@ -22,13 +22,13 @@ configMapGenerator:
 images:
   - name: shoplite-inventory-service
     newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
-    newTag: 024806763756858dafed74aec2844c62d4e5e556
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
   - name: shoplite-order-service
     newName: ghcr.io/ghantasala-sr/shoplite-order-service
-    newTag: 024806763756858dafed74aec2844c62d4e5e556
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
   - name: shoplite-notification-worker
     newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
-    newTag: 024806763756858dafed74aec2844c62d4e5e556
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
   - name: shoplite-analytics-worker
     newName: ghcr.io/ghantasala-sr/shoplite-analytics-worker
     newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc

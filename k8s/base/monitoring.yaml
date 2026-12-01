@@ -15,15 +15,17 @@ spec:
       path: /metrics
       interval: 15s
 ---
-# Scrape the worker's metrics server
+# Scrape the background workers' metrics servers (port 9100)
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: shoplite-worker
 spec:
   selector:
-    matchLabels:
-      app: notification-worker
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [notification-worker, analytics-worker]
   podTargetLabels: [app]
   podMetricsEndpoints:
     - port: metrics

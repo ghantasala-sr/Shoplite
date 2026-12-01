@@ -34,12 +34,12 @@ spec:
 
         # Customers' notifications are falling behind
         - alert: ShopLiteNotificationBacklog
-          expr: max by (namespace) (notification_stream_lag) > 20
+          expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"notifications-.*"}) > 20
           for: 1m
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.namespace }}: {{ $value }} notifications waiting"
+            summary: "{{ $labels.consumergroup }}: {{ $value }} notifications waiting"
 
         # A whole service has zero healthy pods
         - alert: ShopLiteNoAvailablePods

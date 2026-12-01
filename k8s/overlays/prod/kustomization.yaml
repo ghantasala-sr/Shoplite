@@ -15,6 +15,9 @@ configMapGenerator:
     literals:
       - LOG_LEVEL=INFO
       - SEED_DEMO_DATA=false  # NEVER demo data in prod
+      - EVENTS_TOPIC=orders-prod
+      - NOTIFY_GROUP=notifications-prod
+      - ANALYTICS_GROUP=analytics-prod
 
 images:
   - name: shoplite-inventory-service
@@ -26,3 +29,6 @@ images:
   - name: shoplite-notification-worker
     newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
     newTag: 024806763756858dafed74aec2844c62d4e5e556
+  - name: shoplite-analytics-worker
+    newName: ghcr.io/ghantasala-sr/shoplite-analytics-worker
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc

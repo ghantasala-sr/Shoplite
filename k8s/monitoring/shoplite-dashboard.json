@@ -81,8 +81,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(notification_stream_lag{namespace=\"$namespace\"})",
-          "legendFormat": "events waiting"
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~\"(notifications|analytics)-.*\"})",
+          "legendFormat": "{{consumergroup}}"
         }
       ]
     },

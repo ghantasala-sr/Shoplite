@@ -7,11 +7,12 @@ spec:
     name: notification-worker
   minReplicaCount: 2
   maxReplicaCount: 8
-  pollingInterval: 15        # check every 15s
-  cooldownPeriod: 120        # wait 2 min before scaling down
+  pollingInterval: 15
+  cooldownPeriod: 120
   triggers:
-    - type: prometheus
+    - type: kafka
       metadata:
-        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090
-        query: max(notification_stream_lag{namespace="shoplite-prod"})
-        threshold: "20"      # target: about 20 waiting events per worker
+        bootstrapServers: shoplite-kafka-bootstrap.kafka.svc:9092
+        consumerGroup: notifications-prod
+        topic: orders-prod
+        lagThreshold: "20"     # about 20 waiting events per worker

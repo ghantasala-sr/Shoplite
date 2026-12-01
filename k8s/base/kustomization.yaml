@@ -9,6 +9,7 @@ resources:
   - order-service.yaml
   - notification-worker.yaml
   - monitoring.yaml
+  - analytics-worker.yaml
 
 # Config shared by every environment. Overlays ADD to this.
 configMapGenerator:
@@ -18,3 +19,5 @@ configMapGenerator:
       - REDIS_URL=redis://redis:6379/0
       - INVENTORY_TIMEOUT_SECONDS=1.0
       - DB_POOL_MAX=10
+      - EVENT_BACKEND=kafka
+      - KAFKA_BOOTSTRAP=shoplite-kafka-bootstrap.kafka.svc:9092

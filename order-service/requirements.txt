@@ -7,3 +7,4 @@ alembic==1.13.2
 sqlalchemy==2.0.35
 psycopg[binary]==3.2.3
 prometheus-client==0.21.0
+aiokafka==0.12.0

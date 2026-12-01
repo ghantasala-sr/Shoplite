@@ -54,7 +54,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        service: [inventory-service, order-service, notification-worker]
+        service: [inventory-service, order-service, notification-worker, analytics-worker]
     steps:
       - uses: actions/checkout@v4
 

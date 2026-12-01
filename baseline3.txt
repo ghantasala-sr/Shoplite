@@ -1,0 +1,13 @@
+NAME                                  READY   STATUS    RESTARTS     AGE
+customers                             1/1     Running   0            8d
+inventory-db-0                        1/1     Running   2 (8d ago)   14d
+inventory-service-7565bcc67d-bm45t    1/1     Running   0            4h37m
+inventory-service-7565bcc67d-q7hzs    1/1     Running   0            4h37m
+inventory-service-7565bcc67d-tr2lp    1/1     Running   0            4h37m
+notification-worker-7864d4f79-l86vg   1/1     Running   0            4h37m
+notification-worker-7864d4f79-rqhzb   1/1     Running   0            4h37m
+order-db-0                            1/1     Running   2 (8d ago)   14d
+order-service-5fb596d6f5-cffz2        1/1     Running   0            4h37m
+order-service-5fb596d6f5-d99nm        1/1     Running   0            4h37m
+order-service-5fb596d6f5-zh52r        1/1     Running   0            4h37m
+redis-0                               1/1     Running   1 (8d ago)   11d

@@ -14,6 +14,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from prometheus_client import Counter, Gauge
 from pydantic import BaseModel, Field
+from aiokafka import AIOKafkaProducer
 
 from app.obs import instrument_app, request_id_var, setup_logging
 
@@ -33,7 +34,11 @@ ORDERS = Counter("orders_total", "Order attempts by outcome", ["result"])
 INVENTORY_RETRIES = Counter("inventory_call_retries_total", "Retried calls to inventory-service")
 CIRCUIT_STATE = Gauge("inventory_circuit_state", "Inventory circuit: 0=closed, 1=open, 2=half-open")
 OUTBOX_PENDING = Gauge("outbox_pending_events", "Events saved but not yet published to Redis")
+EVENT_BACKEND = os.environ.get("EVENT_BACKEND", "redis")
+KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")
+EVENTS_TOPIC = os.environ.get("EVENTS_TOPIC", "orders")
 
+producer: AIOKafkaProducer | None = None
 pool: asyncpg.Pool | None = None
 rds: redis.Redis | None = None
 http: httpx.AsyncClient | None = None
@@ -158,6 +163,30 @@ async def release_stock(reservation_id: uuid.UUID) -> None:
                   extra={"fields": {"reservation_id": str(reservation_id), "error": repr(e)}})
 
 
+async def get_producer() -> AIOKafkaProducer:
+    """Start the Kafka producer lazily. If Kafka is down, this raises and the relay retries next loop."""
+    global producer
+    if producer is None:
+        p = AIOKafkaProducer(
+            bootstrap_servers=KAFKA_BOOTSTRAP,
+            acks="all",                  # wait until Kafka has durably stored the event
+            enable_idempotence=True,     # no duplicates from the producer's own retries
+            key_serializer=str.encode,
+            value_serializer=lambda v: json.dumps(v).encode(),
+        )
+        await p.start()
+        producer = p
+    return producer
+
+
+async def publish_event(event: dict) -> None:
+    if EVENT_BACKEND == "kafka":
+        p = await get_producer()
+        # Key by order_id: all events for one order go to one partition, in order
+        await p.send_and_wait(EVENTS_TOPIC, value=event, key=event["order_id"])
+    else:
+        await rds.xadd(STREAM, event)
+
 # ---------------------------------------------------------------------------
 # Outbox relay: copies saved events into Redis in the background
 # ---------------------------------------------------------------------------
@@ -172,7 +201,7 @@ async def publish_batch() -> int:
                    FOR UPDATE SKIP LOCKED
             """)
             for row in rows:
-                await rds.xadd(STREAM, json.loads(row["payload"]))
+                await publish_event(json.loads(row["payload"]))
                 await conn.execute("UPDATE outbox SET published_at = now() WHERE id = $1", row["id"])
     return len(rows)
 
@@ -212,6 +241,8 @@ async def lifespan(app: FastAPI):
     log.info("order-service started")
     yield
     relay_task.cancel()
+    if producer is not None:
+        await producer.stop()
     await http.aclose()
     await rds.aclose()
     await pool.close()

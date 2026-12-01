@@ -2,9 +2,11 @@ import logging
 import os
 import signal
 import time
+import json
 
 import redis
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
+from confluent_kafka import Consumer
 
 from app.obs import request_id_var, setup_logging
 
@@ -16,6 +18,11 @@ METRICS_PORT = int(os.environ.get("METRICS_PORT", "9100"))
 # How long the "email provider" takes. Experiments raise this to simulate a slow provider.
 SEND_DELAY_SECONDS = int(os.environ.get("SEND_DELAY_MS", "50")) / 1000
 
+EVENT_BACKEND = os.environ.get("EVENT_BACKEND", "redis")
+KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")
+EVENTS_TOPIC = os.environ.get("EVENTS_TOPIC", "orders")
+NOTIFY_GROUP = os.environ.get("NOTIFY_GROUP", "notifications")
+
 setup_logging("notification-worker")
 log = logging.getLogger(__name__)
 
@@ -24,6 +31,7 @@ SEND_SECONDS = Histogram("notification_send_seconds", "Time to send one notifica
 STREAM_LAG = Gauge("notification_stream_lag", "Events not yet delivered to the consumer group")
 REDIS_UP = Gauge("notification_redis_up", "1 if the worker can reach Redis, else 0")
 running = True
+
 
 
 def handle_shutdown(signum, frame):
@@ -96,10 +104,43 @@ def connect_with_retry() -> redis.Redis:
             delay = min(delay * 2, 10)
     raise SystemExit(0)
 
+def run_kafka(r: redis.Redis) -> None:
+    """Consume order events from Kafka. Redis is still used for the idempotency keys."""
+    consumer = Consumer({
+        "bootstrap.servers": KAFKA_BOOTSTRAP,
+        "group.id": NOTIFY_GROUP,
+        "client.id": CONSUMER,
+        "enable.auto.commit": False,      # commit only after the email is sent
+        "auto.offset.reset": "earliest",  # a brand-new group starts from the oldest event
+    })
+    consumer.subscribe([EVENTS_TOPIC])
+    log.info("worker consuming from kafka", extra={"fields": {"topic": EVENTS_TOPIC, "group": NOTIFY_GROUP}})
+    try:
+        while running:
+            msg = consumer.poll(1.0)
+            if msg is None:
+                continue
+            if msg.error():
+                log.warning("kafka error", extra={"fields": {"error": str(msg.error())}})
+                continue
+            try:
+                fields = json.loads(msg.value())
+                send_notification(r, fields)
+            except (ValueError, KeyError) as e:
+                # A malformed event: log it and move on instead of blocking the partition forever
+                log.error("skipping malformed event", extra={"fields": {"error": repr(e), "offset": msg.offset()}})
+            consumer.commit(message=msg, asynchronous=False)  # at-least-once
+    finally:
+        consumer.close()  # leave the group cleanly so partitions are reassigned quickly
+    log.info("worker stopped cleanly")
+
 
 def main() -> None:
     start_http_server(METRICS_PORT)
     r = connect_with_retry()
+    if EVENT_BACKEND == "kafka":
+        run_kafka(r)
+        return
     ensure_group(r)
 
     # Retry my own pending messages from before a restart

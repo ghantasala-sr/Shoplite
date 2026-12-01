@@ -23,7 +23,7 @@ spec:
     limits:
       memory: 1Gi
 ---
-apiVersion: kafka.strimzi.io/v1beta2
+apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
   name: shoplite

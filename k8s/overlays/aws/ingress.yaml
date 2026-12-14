@@ -1,0 +1,28 @@
+# The AWS Load Balancer Controller turns this into a public Application Load Balancer
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shoplite
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing   # public, in subnets tagged kubernetes.io/role/elb
+    alb.ingress.kubernetes.io/target-type: ip           # send traffic straight to pod IPs
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /orders
+            pathType: Prefix
+            backend:
+              service:
+                name: order-service
+                port:
+                  number: 8000
+          - path: /stock
+            pathType: Prefix
+            backend:
+              service:
+                name: inventory-service
+                port:
+                  number: 8000

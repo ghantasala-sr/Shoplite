@@ -1,0 +1,18 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: notification-worker
+spec:
+  scaleTargetRef:
+    name: notification-worker
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  pollingInterval: 15
+  cooldownPeriod: 120
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: shoplite-kafka-bootstrap.kafka.svc:9092
+        consumerGroup: notifications-prod
+        topic: orders-prod
+        lagThreshold: "20"     # about 20 waiting events per worker

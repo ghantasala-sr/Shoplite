@@ -1,0 +1,61 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shoplite-prod   # same name as on kind, so dashboards and alerts work unchanged
+
+resources:
+  - ../../base
+  - db-credentials.sealed.yaml
+  - hpa.yaml
+  - worker-scaler.yaml
+  - ingress.yaml
+
+# On AWS the databases are RDS, so remove the in-cluster Postgres
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: inventory-db
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: order-db
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: inventory-db
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: order-db
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=INFO
+      - SEED_DEMO_DATA=true
+      - EVENTS_TOPIC=orders-prod
+      - NOTIFY_GROUP=notifications-prod
+      - ANALYTICS_GROUP=analytics-prod
+
+images:
+  - name: shoplite-inventory-service
+    newName: ghcr.io/ghantasala-sr/shoplite-inventory-service
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
+  - name: shoplite-order-service
+    newName: ghcr.io/ghantasala-sr/shoplite-order-service
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
+  - name: shoplite-notification-worker
+    newName: ghcr.io/ghantasala-sr/shoplite-notification-worker
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
+  - name: shoplite-analytics-worker
+    newName: ghcr.io/ghantasala-sr/shoplite-analytics-worker
+    newTag: 540d81df0d19cf88464ed140aefbea62f56d9efc
